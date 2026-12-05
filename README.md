@@ -89,6 +89,7 @@ Pod Poster works with these hosts out of the box:
 | Provider | Domain(s) |
 |---|---|
 | **Acast** | `feeds.acast.com` |
+| **Amperwave** | `rss.amperwave.net` |
 | **Art19** | `rss.art19.com` |
 | **ATP.fm** | `cdn.atp.fm` |
 | **Audioboom** | `api.audioboom.com` ² |
