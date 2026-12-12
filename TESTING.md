@@ -274,6 +274,8 @@ Unit-covered by `src/server/feed-url.test.ts`; these check the real fetch path.
 - [ ] URL preference `postLinkUrl` → `linkUrl` → `audioUrl`
 - [ ] All three empty → button not rendered at all
 - [ ] `http://` URL → upgraded to `https://`
+- [ ] Libsyn show whose pages are RSS (`feeds.libsyn.com/60664/rss`, Ask a Spaceman!) → **new** post's Listen button opens the audio, not XML. Needs `sites.libsyn.com` approved
+- [ ] Libsyn show with a working site (`feeds.libsyn.com/17332/rss`, The History of Rome) → Listen button still opens the episode page
 - [ ] **iOS:** feed with `feedUrl` present → opens the default podcast app via `podcast://`; falls back to the listen URL
 - [ ] **Android:** uses the plain URL (the `podcast://` scheme errors there)
 - [ ] An **old post created before `feedUrl` was stored** → falls back cleanly on iOS

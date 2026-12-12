@@ -126,6 +126,7 @@ The App's server makes outbound requests only to fetch podcast episode data from
 - `api.audioboom.com`
 - `rss.libsyn.com`
 - `feeds.libsyn.com`
+- `sites.libsyn.com` (used only to check whether a Libsyn show has web pages)
 - `podcast.darknetdiaries.com`
 - `feeds.soundcloud.com`
 - `itunes.apple.com` (Apple's public podcast directory)

@@ -14,6 +14,7 @@ import { NodeHtmlMarkdown } from "node-html-markdown";
 import { clampListNesting } from "./markdown.ts";
 import { decideCronAction } from "./cron-policy.ts";
 import { normalizeRssUrl } from "./feed-url.ts";
+import { resolveLibsynLink } from "./libsyn.ts";
 
 // ---------------------------------------------------------------------------
 // HTTP entry point
@@ -1096,7 +1097,23 @@ function buildSelfPostBody(episode: EpisodeData, listenPosition: "top" | "bottom
     : body;
 }
 
-async function createEpisodePost(episode: EpisodeData, postTypeOverride?: string): Promise<{ url: string; permalink: string }> {
+async function fetchContentType(url: string): Promise<string | null> {
+  const resp = await fetch(url, {
+    headers: { "X-Fetch-Reason": "Checking whether a Libsyn show has web pages to link to" },
+    // Most shows redirect to {show}.libsyn.com, which isn't allowlisted. The
+    // redirect itself already carries the right content type.
+    redirect: "manual",
+    signal: AbortSignal.timeout(5000),
+  });
+  return resp.headers.get("content-type");
+}
+
+async function createEpisodePost(inputEpisode: EpisodeData, postTypeOverride?: string): Promise<{ url: string; permalink: string }> {
+  // A custom link from the feed settings wins over linkUrl, so skip the check.
+  const episode = inputEpisode.postLinkUrl?.trim()
+    ? inputEpisode
+    : { ...inputEpisode, linkUrl: await resolveLibsynLink(inputEpisode, fetchContentType) };
+
   const subredditName = context.subredditName;
   if (!subredditName) {
     throw new Error("subredditName missing from context");
