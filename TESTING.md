@@ -286,10 +286,13 @@ Unit-covered by `src/server/feed-url.test.ts`; these check the real fetch path.
 - [ ] Top-right expand icon hidden while expanded
 - [ ] Test all of the above on Android app, iOS app, and desktop web
 
-### 4.6 Mobile blank-WebView workaround (`App.tsx:249-267`)
-- [ ] Mobile app → open post → tap Listen → wait **>8 s** → return → content reappears (near-instant from cache)
-- [ ] Round trip **<8 s** → does **not** reload
-- [ ] Devvit's preloaded hidden desktop/mobile entrypoints don't trigger a spurious reload
+### 4.6 Returning from a link on mobile (`handOffLinkToInline` in `App.tsx`)
+On Android, a link tapped in expanded mode closes expanded mode first, then opens from the inline view. Opening it directly leaves the post blank on return.
+- [x] Android app → expand → tap a link → expanded mode closes, then the browser opens → return after **>15 s** → post still renders (2026-12-11, v2.2.7.6 on r/podcast_poster_dev)
+- [x] Same, returning within a few seconds
+- [ ] Android app → expand → tap **Listen** → same behavior
+- [ ] Android app → tap a link from the **inline** view → opens directly, post still renders on return
+- [ ] iOS → expand → tap a link → opens directly, post still renders on return
 
 ### 4.7 Theming & a11y (`styles.css`)
 - [ ] Light and dark Reddit themes both legible

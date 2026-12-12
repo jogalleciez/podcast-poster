@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactElement, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   addWebViewModeListener,
   context,
+  exitExpandedMode,
   getWebViewMode,
   navigateTo,
   removeWebViewModeListener,
@@ -40,8 +41,52 @@ function safeUrl(url: string): string {
   return url.startsWith("http://") ? "https://" + url.slice(7) : url;
 }
 
-function navigateToNewTab(url: string, mobileFallbackUrl?: string): void {
+// Reddit's Android app closes expanded mode when a link opens from it, and
+// creates a fresh inline WebView behind the in-app browser. That WebView is
+// covered mid-load and never resumes, so the post is blank on return. Links
+// opened from the inline view come back fine, so on Android we exit expanded
+// mode first and let the new inline page open the link once it has settled.
+const isAndroid = context.client?.name === "ANDROID";
+const PENDING_LINK_KEY = "pp_pending_link:" + context.postId;
+const PENDING_LINK_TTL_MS = 10_000;
+const INLINE_SETTLE_MS = 600;
+const HANDOFF_TIMEOUT_MS = 2_000;
+
+/** Removes and returns the pending link, so only one page can open it. */
+function takePendingLink(): string | null {
+  try {
+    const raw = localStorage.getItem(PENDING_LINK_KEY);
+    if (!raw) return null;
+    localStorage.removeItem(PENDING_LINK_KEY);
+    const { url, ts } = JSON.parse(raw) as { url: string; ts: number };
+    return Date.now() - ts < PENDING_LINK_TTL_MS ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Returns false when the link should be opened directly instead. */
+function handOffLinkToInline(url: string, event: MouseEvent): boolean {
+  if (!isAndroid || getWebViewMode() !== "expanded") return false;
+  try {
+    localStorage.setItem(PENDING_LINK_KEY, JSON.stringify({ url, ts: Date.now() }));
+    exitExpandedMode(event);
+  } catch {
+    takePendingLink();
+    return false;
+  }
+  // Still on screen means the exit didn't happen, so don't lose the tap.
+  setTimeout(() => {
+    if (document.visibilityState !== "visible") return;
+    const pending = takePendingLink();
+    if (pending) navigateTo(pending);
+  }, HANDOFF_TIMEOUT_MS);
+  return true;
+}
+
+function navigateToNewTab(url: string, mobileFallbackUrl?: string, event?: MouseEvent): void {
   const safe = safeUrl(url);
+  if (event && handOffLinkToInline(safe, event)) return;
   try {
     if (context.client != null) {
       try {
@@ -63,9 +108,10 @@ function navigateToNewTab(url: string, mobileFallbackUrl?: string): void {
   }
 }
 
-function LinkButton({ href, mobileFallbackHref, className, style, children }: {
+function LinkButton({ href, mobileFallbackHref, asButton = false, className, style, children }: {
   href: string;
   mobileFallbackHref?: string;
+  asButton?: boolean;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
@@ -76,14 +122,30 @@ function LinkButton({ href, mobileFallbackHref, className, style, children }: {
     if (isMailto) {
       return <span className={className} style={style}>{children}</span>;
     }
+    const open = (e?: ReactMouseEvent): void => navigateToNewTab(href, mobileFallbackHref, e?.nativeEvent);
+    if (asButton) {
+      return (
+        <button className={className} style={style} onClick={open}>
+          {children}
+        </button>
+      );
+    }
+    // Text links can't be <button>: browsers lay buttons out as an atomic
+    // inline-block even with display:inline, so a wrapped link centers its text
+    // and drops its list bullet to the last line. A span flows like real text.
     return (
-      <button
+      <span
+        role="link"
+        tabIndex={0}
         className={className}
         style={style}
-        onClick={() => navigateToNewTab(href, mobileFallbackHref)}
+        onClick={open}
+        onKeyDown={(e: ReactKeyboardEvent) => {
+          if (e.key === "Enter") open();
+        }}
       >
         {children}
-      </button>
+      </span>
     );
   }
   if (isMailto) {
@@ -237,33 +299,25 @@ export function App(): ReactElement {
     document.body.classList.toggle("pp-expanded", isExpanded);
   }, [isExpanded]);
 
-  // Mobile workaround: in the Reddit app's individual-post view, clicking a
-  // link via navigateTo can leave the WebView blank on return. If JS is still
-  // alive when we regain visibility after a non-trivial absence, reload —
-  // the localStorage cache (keyed by postId) makes this near-instant.
-  //
-  // Guard: only track hides that happen after the page was actually visible.
-  // Devvit preloads non-inline entrypoints in the background, so those iframes
-  // start with visibilityState="hidden". Without this guard they would set
-  // hiddenAt at boot, then reload the moment they became visible on expand.
+  // Inline side of handOffLinkToInline: open a link tapped in expanded mode.
   useEffect(() => {
-    if (!isMobile) return;
-    let wasVisible = document.visibilityState === "visible";
-    let hiddenAt: number | null = null;
-    const onVisibilityChange = (): void => {
-      if (document.visibilityState === "hidden") {
-        if (wasVisible) hiddenAt = Date.now();
-      } else if (document.visibilityState === "visible") {
-        wasVisible = true;
-        if (hiddenAt != null) {
-          const hidden = Date.now() - hiddenAt;
-          hiddenAt = null;
-          if (hidden > 8000) window.location.reload();
-        }
-      }
+    if (!isAndroid || getWebViewMode() !== "inline") return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (): void => {
+      clearTimeout(timer);
+      if (document.visibilityState !== "visible") return;
+      timer = setTimeout(() => {
+        const url = takePendingLink();
+        if (!url) return;
+        navigateTo(url);
+      }, INLINE_SETTLE_MS);
     };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
   }, []);
 
   useEffect(() => {
@@ -383,6 +437,7 @@ export function App(): ReactElement {
 
   const listenButton = listenUrl ? (
     <LinkButton
+      asButton
       className="listen-button"
       style={{ textDecoration: "none" }}
       href={isIOS && podcastSchemeUrl ? podcastSchemeUrl : listenUrl}
